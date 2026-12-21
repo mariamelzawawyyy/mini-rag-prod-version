@@ -2,7 +2,9 @@ from typing import Optional
 from bson import ObjectId
 from .BaseDataModel import BaseDataModel
 from .mongo_db_schemas import Asset
-from .Enums import DbEnums
+from .Enums import DbEnums , AssetStatusEnums 
+from pymongo import ReturnDocument
+ 
  
   
 class AssetModel(BaseDataModel):
@@ -59,6 +61,91 @@ class AssetModel(BaseDataModel):
             }
         )
         return Asset(**record) if record else None 
+
+
+    # Versioned Indexing management 
+    # in th pipeline service every change that will happen during the indexing process will affect the
+    # asset document in mongodb
+ 
+    async def claim_asset(self,asset_project_id: ObjectId,asset_id: ObjectId,run_id: str,allowed_statuses: list[str],):
+     
+     result = await self.collection.find_one_and_update(
+        # first: find the asset that has these data [the filter]
+        {
+            "_id": asset_id,
+            "asset_project_id": asset_project_id,
+            "processing_run_id": None,
+            "asset_status": {"$in": allowed_statuses},
+        },
+        # if the filter is met, we will update these following fields in the asset
+        {
+            "$set": {
+                "processing_run_id": run_id,
+                "pending_run_id": run_id,
+                "asset_status": AssetStatusEnums.PROCESSING.value,
+            }
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+
+     return Asset(**result) if result else None
+
+
+    async def update_asset_status(self,asset_project_id: ObjectId,asset_id: ObjectId,run_id: str,new_status:AssetStatusEnums):
+        result = await self.collection.update_one(
+            {
+                "_id": asset_id,
+               "asset_project_id": asset_project_id, 
+               "processing_run_id": run_id 
+            } ,
+            {
+                "$set" : {
+                    "asset_status" :new_status.value
+                }
+
+            }
+        ) 
+        return result.modified_count > 0
+
+    async def activate_asset_run(self,asset_project_id: ObjectId,asset_id: ObjectId,run_id: str,):
+     result = await self.collection.update_one(
+        {
+            "_id": asset_id,
+            "asset_project_id": asset_project_id,
+            "processing_run_id": run_id,
+            "pending_run_id": run_id,
+        },
+        {
+            "$set": {
+                "active_run_id": run_id,
+                "pending_run_id": None,
+                "processing_run_id": None,
+                "asset_status": AssetStatusEnums.INDEXED.value,
+            }
+        },
+    )
+
+     return result.modified_count > 0 
+
+    async def release_asset(self,asset_project_id: ObjectId,asset_id: ObjectId,run_id: str,):
+     result = await self.collection.update_one(
+         {
+            "_id": asset_id,
+            "asset_project_id": asset_project_id,
+            "processing_run_id": run_id,
+        },
+        {
+            "$set": {
+                "processing_run_id": None,
+                "pending_run_id": None,
+                "asset_status": AssetStatusEnums.FAILED.value,
+            }
+        },
+    )
+
+     return result.modified_count > 0
+
+
   
 
      

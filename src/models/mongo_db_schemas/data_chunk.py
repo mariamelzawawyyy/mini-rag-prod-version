@@ -27,6 +27,9 @@ class DataChunk(BaseModel):
         description="Reference to the associated asset (assets._id)"
     )
 
+    #versioned indexing update 
+    chunk_run_id: str = Field(..., min_length=1)
+
     @classmethod
     def get_indexes(cls):
         return [
@@ -38,6 +41,18 @@ class DataChunk(BaseModel):
                 "name": "chunk_project_id_idx"
             } 
         ]
- 
- 
+
+# @classmethod
+# def get_indexes(cls):
+#     return [
+#         {
+#             "key": [
+#                 ("chunk_project_id", 1),
+#                 ("chunk_asset_id", 1)
+#             ],
+#             "unique": False,
+#             "name": "chunk_project_asset_idx"
+#         }
+#     ] 
+# hashof lw h3ml kda wla laa look for it later  
  

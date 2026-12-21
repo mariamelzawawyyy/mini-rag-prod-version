@@ -83,4 +83,42 @@ class ProjectModel(BaseDataModel):
                 Project(**document)
             )
         return projects , total_pages 
- 
+
+    async def get_all_projects_ids(self, owner_id: str) -> List[ObjectId]:
+
+    # Get only the MongoDB IDs of projects owned by the user
+    cursor = self.collection.find(
+        {"owner_id": owner_id},
+        {"_id": 1}
+    )
+
+    # Extract project IDs
+    project_ids = []
+
+    async for document in cursor:
+        project_ids.append(document["_id"])
+
+    return project_ids
+
+
+    async def get_user_projects_by_ids(
+    self,
+    project_ids: List[str],
+    owner_id: str
+) -> List[Project]:
+
+    # Retrieve only projects owned by the user
+    cursor = self.collection.find(
+        {
+            "project_id": {"$in": project_ids},
+            "owner_id": owner_id
+        }
+    )
+
+    # Convert MongoDB records into Project objects
+    projects = []
+
+    async for document in cursor:
+        projects.append(Project(**document))
+
+    return projects

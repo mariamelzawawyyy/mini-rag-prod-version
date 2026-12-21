@@ -1,6 +1,7 @@
-from .DataService import DataService
+from .UploadService import DataService
 from .ProjectService import ProjectService
-from .ProcessService import ProcessService
+from .ChunkingService import ProcessService
 from .AuthService import AuthService      
+from .NLPService import NLPService
 
    

@@ -25,6 +25,31 @@ class Settings(BaseSettings):
     algorithm: str
     access_token_expire_minutes: int
 
+
+    gemini_api_key : str = None
+    gemini_api_url : str = None
+    cohere_api_key : str = None
+    cohere_api_url : str = None
+
+    generation_backend: str
+    embedding_backend: str
+
+    generation_model_id : str = None
+    embedding_model_id : str = None
+    embedding_model_size : str = None 
+
+    input_default_max_characters : int = None 
+    generation_default_max_tokens : int = None
+    generation_default_temperature : float = None 
+
+
+    vector_db_backend : str 
+    vector_db_path : str  
+    vector_db_distance_method: str = None  
+    vector_db_collection_name : str 
+
+    default_lang : str = "en"
+    
     @property
     #@property is a built in python decorator that turns a class method into a
     # variable we can actually use , the postgres url is computed from 
