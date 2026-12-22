@@ -23,8 +23,9 @@ class Asset(BaseModel):
     asset_size: Optional[int] = Field(default=None, ge=0)
     asset_config: Optional[dict] = Field(default=None)
 
-    asset_status: AssetStatusEnums = Field(
-    default=AssetStatusEnums.UPLOADED) 
+    asset_status: str = Field(default=AssetStatusEnums.UPLOADED.value) 
+    # el uploaded hyb2a howa el default l2n talma wslna lmr7lt en b2a fy asset model fy mongodb fa da m3nah eno etfr3 b 
+    # naga7 3la el file system wb3eden 3mlnalo document fy mongo 
  
 
     asset_pushed_at: datetime = Field(
@@ -32,10 +33,14 @@ class Asset(BaseModel):
     )
 
 
-    # Indexing run management
-    active_run_id: Optional[str] = Field(default=None)
-    pending_run_id: Optional[str] = Field(default=None)
-    processing_run_id: Optional[str] = Field(default=None) 
+    # Versioned Indexing Management 
+    active_version_id : Optional[str] = Field(default=None) 
+    # da el version ely el search byshofha delwa2ty (akher version et3mlaha index nage7 w activate) 
+    staged_version_id  :  Optional[str] = Field(default=None)
+    # dy version gdeda bt7sl y3ny 3mlyt indexing gdeda bas lesa shghala msh hn3tmdha nhay2n ela law ng7t f3ln b3d kol
+    # 3mlyat el indexing 
+    locked_by :  Optional[str] = Field(default=None) 
+    # law hya locked  yb2a  m7dsh y2dr y3ml ay 3mlyt processing 3la elasset dy ela lma el processing ely 3leha ykhls
 
     @classmethod
     def get_indexes(cls):

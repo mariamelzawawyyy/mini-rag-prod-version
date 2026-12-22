@@ -208,6 +208,7 @@ class AssetProcessingService(BaseService):
     asset,
     chunk_size: int = 100,
     overlap_size: int = 20,
+    run_id 
 ):
      """
     Read, extract, and chunk a single asset.

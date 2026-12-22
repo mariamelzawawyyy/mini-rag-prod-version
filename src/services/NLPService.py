@@ -94,7 +94,7 @@ class NLPService(BaseService):
     # This function is only responsible for indexing.
     
     
-    async def index_into_vector_db(   self,  project: Project,  asset_id: Optional[ObjectId] = None,) -> int:
+    async def index_into_vector_db(   self,  project: Project,  asset_id: Optional[ObjectId] = None,run_id ) -> int:
 
     # Step 1: Get the shared collection name.
      collection_name = self.get_collection_name()
