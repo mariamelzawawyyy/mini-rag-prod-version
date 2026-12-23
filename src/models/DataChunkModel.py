@@ -59,12 +59,15 @@ class DataChunkModel(BaseDataModel):
         return len(chunks)
 
 
-    async def delete_chunks(self,project_id: ObjectId,asset_id: Optional[ObjectId] = None):
+    async def delete_chunks(self,project_id: ObjectId,asset_id: Optional[ObjectId] = None,version_id:Optional[str] ):
     
      filter_query = {"chunk_project_id": project_id}
        
      if asset_id is not None:
         filter_query["chunk_asset_id"] = asset_id
+
+     if version_id is not None:
+           filter_query["chunk_version_id" ] = version_id 
 
      result = await self.collection.delete_many(filter_query)
 
@@ -142,6 +145,44 @@ class DataChunkModel(BaseDataModel):
      # 5. Convert to DataChunk (no sorting here)
      return [DataChunk(**record) for record in records] 
      """
+
+#     async def get_project_chunks(
+#     self,
+#     project_id: ObjectId,
+#     asset_id: ObjectId,
+#     version_id: str,
+#     batch_size: int = 50,
+# ):
+#     if batch_size <= 0:
+#         raise ValueError("batch_size must be greater than zero")
+
+#     query = {
+#         "chunk_project_id": project_id,
+#         "chunk_asset_id": asset_id,
+#         "chunk_version_id": version_id,
+#     }
+
+#     last_id = None
+
+#     while True:
+#         batch_query = query.copy()
+
+#         if last_id is not None:
+#             batch_query["_id"] = {"$gt": last_id}
+
+#         records = await (
+#             self.collection.find(batch_query)
+#             .sort("_id", 1)
+#             .limit(batch_size)
+#             .to_list(length=batch_size)
+#         )
+
+#         if not records:
+#             break
+
+#         last_id = records[-1]["_id"]
+
+#         yield [DataChunk(**record) for record in records]
 
      
 

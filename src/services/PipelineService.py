@@ -1,272 +1,107 @@
+
 import uuid
 import logging
 from typing import Optional
+
 from bson import ObjectId
 
 from .BaseService import BaseService
-from ..models.Enums import ResponseSignal, AssetStatusEnums
+from ..models.Enums import (
+    ResponseSignal,
+    AssetStatusEnums,
+    AssetTypeEnums,
+)
 
 
 logger = logging.getLogger(__name__)
 
-
-class PipelineService(BaseService):
-
-    def __init__(
-        self,
-        project_model,
-        asset_model,
-        chunk_model,
-        asset_processing_service,
-        nlp_service,
-    ):
+class PipeineService(BaseService):
+    def __init__(self,project_model,asset_model,chunk_model,asset_processing_service,nlp_service):
         super().__init__()
 
         self.project_model = project_model
         self.asset_model = asset_model
         self.chunk_model = chunk_model
         self.asset_processing_service = asset_processing_service
-        self.nlp_service = nlp_service
-
-    # ==========================================
-    # Cleanup failed indexing run
-    # ==========================================
-    async def cleanup_failed_run(
-        self,
-        project_id: ObjectId,
-        asset_id: ObjectId,
-        run_id: str,
-        delete_vectors: bool = False,
-    ):
-        """
-        Cleanup data belonging to the failed run only.
-        The previous active run must remain untouched.
-        """
-
-        if delete_vectors:
-            try:
-                await self.nlp_service.delete_run_vectors(
-                    project_id=project_id,
-                    asset_id=asset_id,
-                    run_id=run_id,
-                )
-            except Exception:
-                logger.exception(
-                    "Failed to delete vectors for run %s", run_id
-                )
-
-        try:
-            await self.chunk_model.delete_chunks(
-                project_id=project_id,
-                asset_id=asset_id,
-                run_id=run_id,
-            )
-        except Exception:
-            logger.exception(
-                "Failed to delete chunks for run %s", run_id
-            )
-
-        try:
-            await self.asset_model.release_asset(
-                asset_project_id=project_id,
-                asset_id=asset_id,
-                run_id=run_id,
-            )
-        except Exception:
-            logger.exception(
-                "Failed to release asset for run %s", run_id
-            )
-
-    # ==========================================
-    # Main workflow
-    # ==========================================
-    async def index_project(
-        self,
-        project_id: ObjectId,
-        owner_id: ObjectId,
-        asset_id: Optional[ObjectId] = None,
-        do_reset: bool = False,
-    ):
-
+        self.nlp_service =  nlp_service  
+        
+    async def index_flow (self,project_id = ObjectId , owner_id = ObjectId,asset_id : Optional[str] = None ,
+                         do_reset : bool = False):  
         # 1. Validate project ownership
         project = await self.project_model.get_project(
-            project_id=project_id,
-            owner_id=owner_id,
-        )
+            project_id = project_id ,
+            owner_id = owner_id)
 
         if not project:
-            raise ValueError("Project not found")
-
-        # 2. Get target assets
-        if asset_id is not None:
-
+            logger.error("Project not found") 
+            return ResponseSignal.PROJECT_NOT_FOUND.value  , None 
+        
+       # 2. Get one asset or all project assets
+        if asset_id :
             asset = await self.asset_model.get_asset_record(
-                asset_project_id=project.id,
-                asset_id=asset_id,
+                asset_project_id = project.id ,
+                file_id = asset_id
             )
 
-            if not asset:
-                raise ValueError("Asset Not Found")
+            if not asset :
+                logger.error("Asset Not Found")  
+                return ResponseSignal.NO_ASSETS_FOUND.value , None
 
             assets = [asset]
 
         else:
-            assets = await self.asset_model.get_all_project_assets(
-                asset_project_id=project.id,
-            )
+                 
+                
 
-            if not assets:
-                return []
+         
+ 
+     # 3. Process each asset independently
 
-        # 3. Process each asset independently
-        results = []
+        # 4. Determine operation
+        #    - Resume staged version
+        #    - OR generate new version
+        #    - Reset always generates new version
 
-        for asset in assets:
+        # 5. Claim asset
+        #    - If claim fails, skip this asset
 
-            # Generate a unique run ID
-            run_id = str(uuid.uuid4())
+        # 6. New indexing only:
+        #    - Extract and chunk
+        #    - Save chunks in MongoDB
+        #    - Set staged_version_id
+        #    - Set status = PROCESSED
 
-            # 4. Claim asset
-            claimed_asset = await self.asset_model.claim_asset(
-                asset_project_id=project.id,
-                asset_id=asset.id,
-                run_id=run_id,
-                do_reset=do_reset,
-            )
+        # 7. Set status = INDEXING
 
-            if not claimed_asset:
-                continue
+        # 8. Index chunks into Qdrant
 
-            # Preserve previous active run
-            old_run_id = claimed_asset.active_run_id
+        # 9. If indexing fails:
+        #    - Preserve staged chunks
+        #    - Release asset
+        #    - Set status = PROCESSED
 
-            # ==========================================
-            # 5. Extract and chunk
-            # ==========================================
-            try:
-                signal, chunks = (
-                    await self.asset_processing_service.process_asset(
-                        project=project,
-                        asset=claimed_asset,
-                        run_id=run_id,
-                    )
-                )
+        # 10. If indexing succeeds:
+        #     - Activate new version
+        #     - Release lock atomically
+        #     - Set status = INDEXED
 
-            except Exception:
-                await self.cleanup_failed_run(
-                    project_id=project.id,
-                    asset_id=claimed_asset.id,
-                    run_id=run_id,
-                )
-                raise
+        # 11. Cleanup old version
+        #     - Qdrant first
+        #     - MongoDB second
 
-            if signal != ResponseSignal.SUCCESS.value or not chunks:
+     # 12. Return individual results for all assets  
 
-                await self.asset_model.release_asset(
-                    asset_project_id=project.id,
-                    asset_id=claimed_asset.id,
-                    run_id=run_id,
-                )
 
-                continue
+           
 
-            # ==========================================
-            # 6. Store chunks in MongoDB
-            # ==========================================
-            try:
-                inserted_count = await self.chunk_model.insert_many_chunks(
-                    chunks=chunks,
-                )
+      
+           
 
-            except Exception:
-                await self.cleanup_failed_run(
-                    project_id=project.id,
-                    asset_id=claimed_asset.id,
-                    run_id=run_id,
-                )
-                raise
 
-            # ==========================================
-            # 7. Embed and insert into Qdrant
-            # ==========================================
-            try:
-                indexed_count = await self.nlp_service.index_into_vector_db(
-                    project=project,
-                    asset_id=claimed_asset.id,
-                    run_id=run_id,
-                )
 
-            except Exception:
-                await self.cleanup_failed_run(
-                    project_id=project.id,
-                    asset_id=claimed_asset.id,
-                    run_id=run_id,
-                    delete_vectors=True,
-                )
-                raise
-
-            # ==========================================
-            # 8. Activate new run
-            # ==========================================
-            try:
-                activated = await self.asset_model.activate_asset_run(
-                    asset_project_id=project.id,
-                    asset_id=claimed_asset.id,
-                    run_id=run_id,
-                )
-
-                if not activated:
-                    raise RuntimeError(
-                        "Failed to activate indexing run"
-                    )
-
-            except Exception:
-                await self.cleanup_failed_run(
-                    project_id=project.id,
-                    asset_id=claimed_asset.id,
-                    run_id=run_id,
-                    delete_vectors=True,
-                )
-                raise
-
-            # ==========================================
-            # 9. Cleanup previous active run
-            # ==========================================
-            if old_run_id:
-
-                try:
-                    await self.nlp_service.delete_run_vectors(
-                        project_id=project.id,
-                        asset_id=claimed_asset.id,
-                        run_id=old_run_id,
-                    )
-
-                    await self.chunk_model.delete_chunks(
-                        project_id=project.id,
-                        asset_id=claimed_asset.id,
-                        run_id=old_run_id,
-                    )
-
-                except Exception:
-                    logger.exception(
-                        "Failed to cleanup old run %s for asset %s",
-                        old_run_id,
-                        claimed_asset.id,
-                    )
-
-            # ==========================================
-            # 10. Record result
-            # ==========================================
-            results.append({
-                "asset_id": str(claimed_asset.id),
-                "run_id": run_id,
-                "inserted_chunks": inserted_count,
-                "indexed_vectors": indexed_count,
-                "old_run_id": old_run_id,
-                "status": "indexed",
-            })
-
-        return results 
+           
+ 
+ 
  
 
 

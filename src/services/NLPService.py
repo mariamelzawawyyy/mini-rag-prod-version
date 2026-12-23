@@ -94,36 +94,40 @@ class NLPService(BaseService):
     # This function is only responsible for indexing.
     
     
-    async def index_into_vector_db(   self,  project: Project,  asset_id: Optional[ObjectId] = None,run_id ) -> int:
+  async def index_into_vector_db(
+    self,
+    project: Project,
+    asset_id: ObjectId,
+    version_id: str
+) -> int:
 
-    # Step 1: Get the shared collection name.
-     collection_name = self.get_collection_name()
+    collection_name = self.get_collection_name()
 
-    # Step 2: Check if the collection exists.
-     if not self.vectordb_client.does_collection_exist(collection_name):
+    # Ensure the shared collection exists.
+    if not self.vectordb_client.does_collection_exist(collection_name):
         raise RuntimeError(
             f"Collection '{collection_name}' does not exist."
         )
 
-     indexed_count = 0
+    indexed_count = 0
 
-    # Step 3: Retrieve project chunks in batches.
-     async for chunks in self.data_chunk_model.get_project_chunks(
+    # Retrieve only chunks belonging to this asset version.
+    async for chunks in self.data_chunk_model.get_project_chunks(
         project_id=project.id,
         asset_id=asset_id,
-        batch_size=50,
+        version_id=version_id,
+        batch_size=50
     ):
 
         vectors = []
         metadata = []
         point_ids = []
 
-        # Step 4: Generate embeddings and point IDs.
         for chunk in chunks:
 
             embedding = self.embedding_client.embed_text(
                 text=chunk.chunk_text,
-                document_type=DocumentTypeEnum.DOCUMENT,
+                document_type=DocumentTypeEnum.DOCUMENT
             )
 
             if embedding is None:
@@ -137,25 +141,24 @@ class NLPService(BaseService):
             point_id = str(
                 uuid.uuid5(
                     uuid.NAMESPACE_DNS,
-                    str(chunk.id),
+                    str(chunk.id)
                 )
             )
 
             point_ids.append(point_id)
 
-            # Step 5: Prepare metadata for each vector.
             metadata.append({
                 "chunk_id": str(chunk.id),
                 "project_id": str(project.id),
                 "asset_id": str(chunk.chunk_asset_id),
+                "version_id": chunk.chunk_version_id
             })
 
-        # Step 6: Insert the batch into Qdrant.
         success = self.vectordb_client.insert_points(
             collection_name=collection_name,
             vectors=vectors,
             metadata=metadata,
-            point_ids=point_ids,
+            point_ids=point_ids
         )
 
         if not success:
@@ -165,8 +168,7 @@ class NLPService(BaseService):
 
         indexed_count += len(chunks)
 
-    # Step 7: Return the total number of indexed chunks.
-     return indexed_count
+    return indexed_count
 
         
      
