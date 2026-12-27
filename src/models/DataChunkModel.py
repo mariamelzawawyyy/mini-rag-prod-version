@@ -59,7 +59,7 @@ class DataChunkModel(BaseDataModel):
         return len(chunks)
 
 
-    async def delete_chunks(self,project_id: ObjectId,asset_id: Optional[ObjectId] = None,version_id:Optional[str] ):
+    async def delete_chunks(self, project_id: ObjectId, asset_id: Optional[ObjectId] = None, version_id: Optional[str] = None):
     
      filter_query = {"chunk_project_id": project_id}
        

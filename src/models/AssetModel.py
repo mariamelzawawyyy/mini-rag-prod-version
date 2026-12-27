@@ -5,7 +5,8 @@ from pymongo import ReturnDocument
 from .BaseDataModel import BaseDataModel
 from .mongo_db_schemas import Asset
 from .Enums import DbEnums, AssetStatusEnums
-
+from typing import List
+from bson.errors import InvalidId
 
 class AssetModel(BaseDataModel):
 
@@ -35,19 +36,50 @@ class AssetModel(BaseDataModel):
         return asset
 
     async def get_all_project_assets(
-        self,
-        asset_project_id: ObjectId,
-        asset_type: Optional[str] = None,
-    ):
-        if isinstance(asset_project_id, str):
-            asset_project_id = ObjectId(asset_project_id)
+    self,
+    asset_project_id: ObjectId,
+    asset_type: Optional[str] = None,
+    page_no: int = 1,
+    page_size: int = 50,):
+ 
+     if isinstance(asset_project_id, str):
+        asset_project_id = ObjectId(asset_project_id)
 
-        query = {"asset_project_id": asset_project_id}
-        if asset_type:
-            query["asset_type"] = asset_type
+     query = {"asset_project_id": asset_project_id}
 
-        records = await self.collection.find(query).to_list(length=None)
-        return [Asset(**record) for record in records]
+     if asset_type:
+        query["asset_type"] = asset_type
+
+     # Get total number of assets
+     total = await self.collection.count_documents(query)
+
+     # Calculate number of pages
+     total_pages = total // page_size
+
+     if total % page_size > 0:
+        total_pages += 1
+
+     # Fetch assets using pagination
+     cursor = self.collection.find(query).sort("_id", -1).skip(
+        (page_no - 1) * page_size
+     ).limit(page_size)
+
+     assets = []
+
+     async for document in cursor:
+        assets.append(
+            Asset(**document)
+        )
+ 
+     return {
+        "items": assets,
+        "total": total,
+        "page_no": page_no,
+        "page_size": page_size,
+        "total_pages": total_pages,
+     } 
+
+     
 
     async def get_asset_record(
         self,
@@ -61,6 +93,36 @@ class AssetModel(BaseDataModel):
             }
         )
         return Asset(**record) if record else None
+
+ 
+    async def get_assets_by_ids(
+    self,
+    asset_project_id: ObjectId,
+    asset_ids: List[str],):
+     try:
+        if isinstance(asset_project_id, str):
+            asset_project_id = ObjectId(asset_project_id)
+
+        asset_ids = [
+            ObjectId(asset_id) if isinstance(asset_id, str) else asset_id
+            for asset_id in asset_ids
+        ]
+
+     except InvalidId:
+        return []
+
+     # Fetch all requested assets in one query
+
+     query = {
+        "_id": {"$in": asset_ids},
+        "asset_project_id": asset_project_id,
+     }
+
+     records = await self.collection.find(query).to_list(length=None)
+ 
+     return [Asset(**record) for record in records]
+    
+    
 
     # ==========================================
     # Versioned indexing management

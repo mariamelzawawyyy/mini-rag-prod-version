@@ -201,59 +201,59 @@ class AssetProcessingService(BaseService):
         return chunks
 
 
-    # the orchestrator of all the above 
+    # the orchestrator of all the above
     async def process_asset(
-    self,
-    project,
-    asset,
-    chunk_size: int = 100,
-    overlap_size: int = 20,
-    run_id 
-):
-     """
-    Read, extract, and chunk a single asset.
-    Returns DataChunk objects without persisting them.
-    """
+        self,
+        project,
+        asset,
+        chunk_size: int = 100,
+        overlap_size: int = 20,
+        version_id :  Optional[str] = None
+    ):
+        """
+        Read, extract, and chunk a single asset.
+        Returns DataChunk objects without persisting them.
+        """
 
-    # 1. Get the project directory
-    project_path = ProjectService().get_project_path(
-        project_id=project.project_id,
-        owner_id=project.owner_id
-    )
-
-    # 2. Read the asset content
-    file_content = self.get_file_content(
-        project_path=project_path,
-        file_id=asset.asset_name
-    )
-
-    if not file_content:
-        return ResponseSignal.PROCESSING_FAILED.value, None
-
-    # 3. Split the extracted content into chunks
-    file_chunks = self.chunk_file_content(
-        file_content=file_content,
-        file_id=asset.asset_name,
-        chunk_size=chunk_size,
-        overlap_size=overlap_size
-    )
-
-    if not file_chunks:
-        return ResponseSignal.PROCESSING_FAILED.value, None
-
-    # 4. Convert LangChain documents into DataChunk objects
-    data_chunks = [
-        DataChunk(
-            chunk_text=chunk.page_content,
-            chunk_metadata=chunk.metadata,
-            chunk_order=chunk_index + 1,
-            chunk_project_id=project.id,
-            chunk_asset_id=asset.id
+        # 1. Get the project directory
+        project_path = ProjectService().get_project_path(
+            project_id=project.project_id,
+            owner_id=project.owner_id
         )
-        for chunk_index, chunk in enumerate(file_chunks)
-    ]
 
-    return ResponseSignal.SUCCESS.value, data_chunks
+        # 2. Read the asset content
+        file_content = self.get_file_content(
+            project_path=project_path,
+            file_id=asset.asset_name
+        )
+
+        if not file_content:
+            return ResponseSignal.PROCESSING_FAILED.value, None
+
+        # 3. Split the extracted content into chunks
+        file_chunks = self.chunk_file_content(
+            file_content=file_content,
+            file_id=asset.asset_name,
+            chunk_size=chunk_size,
+            overlap_size=overlap_size
+        )
+
+        if not file_chunks:
+            return ResponseSignal.PROCESSING_FAILED.value, None
+
+        # 4. Convert LangChain documents into DataChunk objects
+        data_chunks = [
+            DataChunk(
+                chunk_text=chunk.page_content,
+                chunk_metadata=chunk.metadata,
+                chunk_order=chunk_index + 1,
+                chunk_project_id=project.id,
+                chunk_asset_id=asset.id
+            )
+            for chunk_index, chunk in enumerate(file_chunks)
+        ]
+
+        return ResponseSignal.SUCCESS.value, data_chunks
 
      
     
