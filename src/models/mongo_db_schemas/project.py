@@ -1,4 +1,4 @@
-from typing import Optional  
+from typing import Optional , Literal 
 
 from bson import ObjectId
 # its a 12 byte bson data type used as the default unique identifier for 
@@ -15,6 +15,14 @@ class Project(BaseModel):
     id: Optional[ObjectId] = Field(default=None, alias="_id")
     project_id: str = Field(..., min_length=1)
     owner_id: str = Field(..., min_length=1)
+
+    # the user will always have a default project , and any number of regular projects that he must create 
+    # 
+    project_type: Literal["default", "regular"] = "regular"
+
+
+    # we will add an option that the user can choose project name if its not the default one
+    # if not chosen we can set it to untitled 
 
     # we cant write _id directly as it is stored in mongodb
     # note => mongo stores with every document it makes with  
@@ -48,7 +56,21 @@ class Project(BaseModel):
                 ],
                 "unique": False,
                 "name": "owner_id_pagination_idx"
+            },
+            {
+                "key": [
+                    ("owner_id", 1)
+                ],
+                "unique": True,
+                "name": "one_default_project_per_user",
+
+                # we added partial index here for the project type to ensure that the user will always 
+                # have only one default project ( look it up later 3ashan msh fhma)  
+                "partialFilterExpression": {
+                    "project_type": "default"
+                }
             }
         ]
+ 
  
       

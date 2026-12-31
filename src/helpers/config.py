@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     vector_db_collection_name : str 
 
     default_lang : str = "en"
+
+    storage_backend: str
+    storage_path: str
     
     @property
     #@property is a built in python decorator that turns a class method into a

@@ -1,45 +1,123 @@
-from .BaseService import BaseService
-import os
 
-# this service's only job is to get the project's directory on the disk
-# and, if there isn't one, create it and pass the project directory
-# to other services
+from .BaseService import BaseService
+from ..stores.storage.StorageInterface import StorageInterface
+from ..models.ProjectModel import ProjectModel
+
+
+# this service will be responsible for the  management between saving a project foder in the storage 
+# and  saving project document in mongodb
 
 
 class ProjectService(BaseService):
 
-    def __init__(self):
+    def __init__(
+        self,
+        project_model: ProjectModel,
+        storage: StorageInterface
+    ):
         super().__init__()
 
-    def get_project_path(self, project_id: str, owner_id: str):
+        self.project_model = project_model
+        self.storage = storage
 
-        base_dir = os.path.abspath(self.file_dir)
-        #the base dir is the source of truth here where its the main
-        # base_dir in the backend system and it will always be
-        #/src/assets/files
+    # might set project name to be optional later  
+    async def create_project(self,owner_id:str,project_name:str) :
+        project = Project(
+            project_id=str(uuid4()),
+            owner_id=owner_id,
+            project_name=project_name,
+            project_type="regular"
+        )
 
-        owner_dir = os.path.abspath(os.path.join(base_dir, owner_id))
-        project_dir = os.path.abspath(os.path.join(owner_dir, project_id))
-        # the path is now is  /src/assets/files/owner_id/project_id
-        # but what if the user passed smething else rather than the project_id 
-        # that will lead to another directory?
+        # Step 1: Create project storage directory
+        await self.storage.create_project_storage(
+            owner_id=owner_id,
+            project_id=project.project_id
+        )
+         # Step 2: Save project metadata in MongoDB
+        try:
+            project = await self.project_model.create_project(project)
 
-        #here comes comparing it with the source of truth 
-        # if the parent directory of the owner is not the base dir,
-        # or the parent directory of the project is not the owner dir
-        # reject this process 
-         
-        if os.path.dirname(owner_dir) != base_dir:
-            raise ValueError("Invalid owner id")
+        except Exception:
+            # Compensate by deleting the created storage directory
+            try:
+                await self.storage.delete_project_storage(
+                    owner_id=owner_id,
+                    project_id=project.project_id
+                )
+            except Exception:
+                # Preserve the original MongoDB exception
+                pass
 
-        if os.path.dirname(project_dir) != owner_dir:
-            raise ValueError("Invalid project id")
+            raise
 
-        # project_dir = /src/assets/files/owner_id/project_id
-        if not os.path.exists(project_dir):
-            os.makedirs(project_dir)
+        return project
 
-        return project_dir 
+
+    # get all projects 
+    async def get_all_projects(
+    self,
+    owner_id: str,
+    page: int = 1,
+    page_size: int = 10):
+                        
+        return await self.project_model.get_all_projects(
+            owner_id=owner_id,
+            page=page,
+            page_size=page_size
+        ) 
+
+
+    # get or create the default project for the user if not existed 
+    from uuid import uuid4
+from pymongo.errors import DuplicateKeyError
+
+
+async def get_or_create_default_project(
+    self,
+    owner_id: str
+) -> Project:
+
+    # 1. Check if the user already has a default project
+    project = await self.project_model.get_default_project(
+        owner_id=owner_id
+    )
+
+    if project:
+        return project
+
+    # 2. Create a new default project
+    project = Project(
+        project_id=str(uuid4()),
+        owner_id=owner_id,
+        project_name="Untitled",
+        project_type="default"
+    )
+
+    # 3. Create storage directory
+    await self.storage.create_project_storage(
+        owner_id=owner_id,
+        project_id=project.project_id
+    )
+
+    try:
+        # 4. Save project in MongoDB
+        project = await self.project_model.create_project(project)
+
+    except DuplicateKeyError:
+        # TODO: Handle concurrent creation
+
+        pass
+
+    except Exception:
+        # TODO: Cleanup storage and re-raise error
+
+        raise
+
+    return project
+    
+
+
   
          
 

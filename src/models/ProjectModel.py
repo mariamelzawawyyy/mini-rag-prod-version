@@ -25,15 +25,25 @@ class ProjectModel(BaseDataModel):
         # this is equivalent to creating an instance from
         # the object we created before
         # this is like projectObject.init_collection()
+        #this is called async factory method 
+        # we us this method because we cant put the index in the init function because 
+        # init functions cant be async  
         return instance
 
     async def init_collection(self):
+
         for index in Project.get_indexes():
+
+            index_options = {
+                key: value
+                for key, value in index.items()
+                if key != "key"
+            }
+
             await self.collection.create_index(
                 index["key"],
-                name=index["name"],
-                unique=index["unique"],
-            )
+                **index_options
+            ) 
         # this gets the indexes we defined in the project schema and
         #actually creates them for this specific collection
 
@@ -55,12 +65,10 @@ class ProjectModel(BaseDataModel):
 
         return Project(**record)
 
-    async def get_all_projects(
-        self,
-        owner_id: str,
-        page: int = 1,
-        page_size: int = 10
-    ):
+    async def get_all_projects(self,owner_id: str,page: int = 1,page_size: int = 10):
+      
+        if page < 1 or page_size < 1:
+          raise ValueError('page and page_size must be at least 1')
         #get all in production versions must be used with pagination
         #which means we shouldnt get all the projects for the user at once
         #and we camt display them at once in the ui
@@ -84,7 +92,8 @@ class ProjectModel(BaseDataModel):
             total_pages += 1
 
         cursor = self.collection.find(
-            {"owner_id": owner_id}
+          {"owner_id": owner_id, "project_type": "regular"}
+ 
         ).sort("_id", -1).skip((page - 1) * page_size).limit(page_size)
 
         projects = []
@@ -93,41 +102,49 @@ class ProjectModel(BaseDataModel):
                 Project(**document)
             )
         return projects, total_pages
+     
+    async def get_projects_by_ids(self,  project_ids: List[str],owner_id: str) -> List[Project]:
+         
+        # Retrieve only projects owned by the user
+        cursor = self.collection.find(
+            {
+                "project_id": {"$in": project_ids},
+                "owner_id": owner_id
+            }
+        )
 
-    # async def get_all_projects_ids(self, owner_id: str) -> List[ObjectId]:
+        # Convert MongoDB records into Project objects
+        projects = []
 
-    #     # Get only the MongoDB IDs of projects owned by the user
-    #     cursor = self.collection.find(
-    #         {"owner_id": owner_id},
-    #         {"_id": 1}
-    #     )
+        async for document in cursor:
+            projects.append(Project(**document))
 
-    #     # Extract project IDs
-    #     project_ids = []
+        return projects 
 
-    #     async for document in cursor:
-    #         project_ids.append(document["_id"])
 
-    #     return project_ids
+    # new business logic : each user will have a default project not actually visible to the user 
+    # but demonstrated in the backend as when the user uploads assets that will not belong to a certian project
+    # it will belong to this default project 
+    async def get_default_project(self, owner_id: str):
 
-    # async def get_user_projects_by_ids(
-    #     self,
-    #     project_ids: List[str],
-    #     owner_id: str
-    # ) -> List[Project]:
+        record = await self.collection.find_one({
+            "owner_id": owner_id,
+            "project_type": "default"
+        })
 
-    #     # Retrieve only projects owned by the user
-    #     cursor = self.collection.find(
-    #         {
-    #             "project_id": {"$in": project_ids},
-    #             "owner_id": owner_id
-    #         }
-    #     )
+        if record is None:
+            return None
 
-    #     # Convert MongoDB records into Project objects
-    #     projects = []
+        return Project(**record) 
 
-    #     async for document in cursor:
-    #         projects.append(Project(**document))
+    #we will use it if the user wants to delete a certain project (all assets inside it will be deleted as well)
+    async def delete_project(self, project_id: str, owner_id: str) -> bool:
 
-    #     return projects 
+        result = await self.collection.delete_one({
+            "project_id": project_id,
+            "owner_id": owner_id
+        })
+
+        return result.deleted_count > 0
+
+    

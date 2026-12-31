@@ -1,198 +1,142 @@
-from .BaseService import BaseService
-from .ProjectService import ProjectService
-from fastapi import UploadFile
-from ..models.Enums import ResponseSignal, AssetTypeEnums   # عدّلي المسار حسب مشروعك
-from ..models.mongo_db_schemes import Asset                       # عدّلي المسار حسب مشروعك
-from ..models.ProjectModel import ProjectModel
-from ..models.AssetModel import AssetModel
-import aiofiles
+ 
+from uuid import uuid4
 import logging
 import os
 import re
 
+from fastapi import UploadFile
+
+from .BaseService import BaseService
+from .ProjectService import ProjectService
+
+from ..stores.storage.StorageInterface import StorageInterface
+from ..models.AssetModel import AssetModel
+from ..models.mongo_db_schemes import Asset
+
+from ..models.Enums import ResponseSignal, AssetTypeEnums
+
+
 logger = logging.getLogger(__name__)
-
-
-# This service is responsible for the complete upload workflow:
-# saving the file in the file system and registering the asset in MongoDB.
-# It needs ProjectModel and AssetModel, injected through the async factory.
 
 
 class UploadService(BaseService):
 
-    def __init__(self, project_model: ProjectModel, asset_model: AssetModel):
+    def __init__(
+        self,
+        project_service: ProjectService,
+        asset_model: AssetModel,
+        storage: StorageInterface
+    ):
         super().__init__()
+
         self.size_scale = 1024 * 1024  # 1 MB in bytes
 
-        self.project_model = project_model
+        self.project_service = project_service
         self.asset_model = asset_model
+        self.storage = storage
 
-    @classmethod
-    async def create_instance(cls, db_client: object):
-        project_model = await ProjectModel.create_instance(db_client=db_client)
-        asset_model = await AssetModel.create_instance(db_client=db_client)
-        return cls(project_model=project_model, asset_model=asset_model)
+    # --------------------------------------------------
+    # 1. File Validation
+    # --------------------------------------------------
 
     def validate_uploaded_file(self, file: UploadFile):
-        """Validate the uploaded file type and size."""
+        """
+        Validate uploaded file:
+        - Check allowed content type.
+        - Check maximum file size.
+        - Return validation signal.
+        """
 
-        if file.content_type not in self.app_settings.file_allowed_types:
-            return False, ResponseSignal.FILE_TYPE_NOT_SUPPORTED.value
+        pass
 
-        # file.size can be None if the size is unknown
-        if (
-            file.size is not None
-            and file.size > self.app_settings.file_max_size * self.size_scale
-        ):
-            return False, ResponseSignal.FILE_SIZE_EXCEEDED.value
+    # --------------------------------------------------
+    # 2. File Identification
+    # --------------------------------------------------
 
-        return True, ResponseSignal.FILE_VALIDATION_SUCCESS.value
+    def get_clean_filename(self, original_filename: str) -> str:
+        """
+        Sanitize the original filename:
+        - Remove directory components.
+        - Normalize path separators.
+        - Replace unsafe characters.
+        """
 
-    def generate_unique_filepath(
+        pass
+
+    def generate_file_id(self, original_filename: str):
+        """
+        Generate a unique file identifier:
+        - Extract the original file extension.
+        - Generate a UUID4 file_id.
+        - Return file_id and extension separately.
+        """
+
+        pass
+
+    # --------------------------------------------------
+    # 3. Asset Record Creation
+    # --------------------------------------------------
+
+    async def _create_asset_record(
         self,
-        original_filename: str,
-        project_id: str,
-        owner_id: str
+        project,
+        file_id: str,
+        storage_key: str,
+        asset_name: str,
+        asset_size: int
     ):
         """
-        Generate a unique filename and its full path.
-
-        The generated filename includes the original file extension.
-        This filename will be used as the file_id throughout the application.
+        Create and persist the Asset MongoDB record:
+        - Build Asset schema.
+        - Store project reference.
+        - Store file metadata and storage_key.
+        - Return created Asset.
         """
 
-        project_path = ProjectService().get_project_path(
-            project_id=project_id,
-            owner_id=owner_id
-        )
+        pass
 
-        cleaned_filename = self.get_clean_filename(
-            original_filename=original_filename
-        )
+    # --------------------------------------------------
+    # 4. Cleanup
+    # --------------------------------------------------
 
-        # Extract the original file extension
-        file_extension = os.path.splitext(cleaned_filename)[1].lower()
-
-        # Generate a unique filename
-        random_key = self.generate_random_string()
-        file_id = random_key + file_extension
-        new_file_path = os.path.join(project_path, file_id)
-
-        # Make sure the generated filename does not already exist
-        while os.path.exists(new_file_path):
-            random_key = self.generate_random_string()
-            file_id = random_key + file_extension
-            new_file_path = os.path.join(project_path, file_id)
-
-        return new_file_path, file_id
-
-    def get_clean_filename(self, original_filename: str):
-        """Remove unsafe characters from the original filename."""
-
-        # Normalize Windows path separators before extracting the filename
-        original_filename = original_filename.replace("\\", "/")
-
-        # Keep only the filename, not any directory path
-        original_filename = os.path.basename(original_filename.strip())
-
-        cleaned_filename = re.sub(r"[^\w.-]", "_", original_filename)
-
-        return cleaned_filename
-
-    async def _save_file_to_filesystem(self, file: UploadFile, file_path: str) -> bool:
+    async def _cleanup_uploaded_asset(self, storage_key: str):
         """
-        Write the uploaded file to disk in chunks.
-
-        Returns:
-            True  -> file written successfully
-            False -> writing failed (a partial file may remain on disk,
-                     the caller is responsible for cleanup)
+        Compensate for failed MongoDB registration:
+        - Delete the uploaded file from Storage.
+        - Log cleanup failures.
+        - Never hide the original exception.
         """
-        try:
-            async with aiofiles.open(file_path, "wb") as f:
-                while chunk := await file.read(self.app_settings.file_default_chunk_size):
-                    await f.write(chunk)
-        except Exception as e:
-            logger.error(f"Error while saving file to filesystem: {e}")
-            return False
 
-        return True
+        pass
 
-    async def _create_asset_record(self, project, file_id: str, file_path: str):
+    # --------------------------------------------------
+    # 5. Upload Orchestration
+    # --------------------------------------------------
+
+    async def upload_file(
+        self,
+        file: UploadFile,
+        owner_id: str,
+        project_id: str | None = None
+    ):
         """
-        Build the Asset object and store it in MongoDB.
+        Coordinate the complete upload workflow:
 
-        Returns:
-            the created asset record -> on success
-            None                     -> on failure
-            (does NOT delete the file, cleanup is upload_file's job)
+        Step 1: Validate uploaded file.
+        Step 2: Resolve the target project:
+                - Use the selected project if provided.
+                - Otherwise get or create the default project.
+        Step 3: Generate file_id and extension.
+        Step 4: Save the file through StorageInterface.
+        Step 5: Get uploaded file size.
+        Step 6: Create the Asset record in MongoDB.
+        Step 7: If MongoDB fails, compensate by deleting
+                the uploaded file from Storage.
+        Step 8: Return upload result and file information.
         """
-        try:
-            asset_resource = Asset(
-                asset_project_id=project.id,
-                asset_type=AssetTypeEnums.FILE.value,
-                asset_name=file_id,
-                asset_size=os.path.getsize(file_path),
-            )
-            return await self.asset_model.create_asset(asset=asset_resource)
-        except Exception as e:
-            logger.error(f"Error while saving asset record: {e}")
-            return None
 
-    def _remove_file_quietly(self, file_path: str):
-        """Delete a file if it exists. Never raises: cleanup must not hide the real error."""
-        try:
-            if os.path.exists(file_path):
-                os.remove(file_path)
-        except OSError as e:
-            logger.error(f"Failed to clean up file {file_path}: {e}")
+        pass
 
-    # the orchestrator for all the functions above
-    async def upload_file(self, file: UploadFile, project_id: str, owner_id: str):
-        """Complete upload workflow: validate, save to disk, register the asset."""
-
-        # Step 1: project check
-        project = await self.project_model.get_project(
-            project_id=project_id,
-            owner_id=owner_id
-        )
-        if project is None:
-            return ResponseSignal.PROJECT_NOT_FOUND.value, None
-
-        # Step 2: file validation
-        is_valid, validation_signal = self.validate_uploaded_file(file=file)
-        if not is_valid:
-            return validation_signal, None
-
-        # Step 3: generate unique file path and file_id
-        file_path, file_id = self.generate_unique_filepath(
-            original_filename=file.filename,
-            project_id=project_id,
-            owner_id=owner_id,
-        )
-
-        # Step 4: save to filesystem
-        is_saved = await self._save_file_to_filesystem(file=file, file_path=file_path)
-        if not is_saved:
-            # Step 6: cleanup (a partial file may remain)
-            self._remove_file_quietly(file_path)
-            return ResponseSignal.FILE_UPLOAD_FAILED.value, None
-
-        # Step 5: create asset record
-        asset_record = await self._create_asset_record(
-            project=project,
-            file_id=file_id,
-            file_path=file_path,
-        )
-        if asset_record is None:
-            # Step 6: cleanup (the file has no asset record pointing to it)
-            self._remove_file_quietly(file_path)
-            return ResponseSignal.FILE_UPLOAD_FAILED.value, None
-
-        # Step 7: success
-        return ResponseSignal.FILE_UPLOAD_SUCCESS.value, {
-            "file_id": asset_record.asset_name
-        } 
 
      
  
